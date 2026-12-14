@@ -1,0 +1,879 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#090d16" />
+  <title>말하는 AI 비서 — 실시간 음성·글 대화 (대마도 지원)</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <style>
+    :root {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+    }
+    body {
+      background-color: #090d16;
+      color: #f8fafc;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      overflow-x: hidden;
+    }
+    @keyframes wave-pulse {
+      0% { transform: scale(1); opacity: 0.65; }
+      70% { transform: scale(1.24); opacity: 0; }
+      100% { transform: scale(1.24); opacity: 0; }
+    }
+    @keyframes bar-bounce {
+      0%, 100% { height: 10px; }
+      50% { height: 28px; }
+    }
+    .ring-active::before,
+    .ring-active::after {
+      content: '';
+      position: absolute;
+      inset: -8px;
+      border-radius: 9999px;
+      border: 3px solid rgba(56, 189, 248, 0.7);
+      animation: wave-pulse 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+      pointer-events: none;
+    }
+    .ring-active::after {
+      animation-delay: 0.9s;
+    }
+    .ring-speaking::before,
+    .ring-speaking::after {
+      content: '';
+      position: absolute;
+      inset: -8px;
+      border-radius: 9999px;
+      border: 3px solid rgba(52, 211, 153, 0.7);
+      animation: wave-pulse 1.5s ease-out infinite;
+      pointer-events: none;
+    }
+    .ring-speaking::after {
+      animation-delay: 0.75s;
+    }
+    .eq-bar {
+      width: 4px;
+      border-radius: 9999px;
+      animation: bar-bounce 0.85s ease-in-out infinite;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col justify-between">
+
+  <!-- Minimal Top Bar -->
+  <header class="w-full max-w-xl mx-auto px-3 sm:px-4 pt-3.5 pb-2 space-y-2">
+    <div class="flex items-center justify-between gap-1.5">
+      <div id="statusPill" class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-bold text-slate-300 whitespace-nowrap shrink-0 transition">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-slate-500 shrink-0"></span>
+        <span id="statusText">마이크 꺼짐</span>
+      </div>
+
+      <div class="flex items-center gap-1 shrink-0">
+        <button id="voiceModeToggleBtn" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-bold text-emerald-300 whitespace-nowrap shrink-0 transition" title="소리 대답 또는 글로만 보기 전환">
+          <i data-lucide="volume-2" class="w-3.5 h-3.5 shrink-0"></i>
+          <span>소리+글</span>
+        </button>
+        <button id="pocketModeBtn" type="button" class="flex items-center gap-1 px-2 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-bold text-slate-300 whitespace-nowrap shrink-0 transition" title="화면 어둡게 하고 오터치 방지">
+          <i data-lucide="moon" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
+          <span class="hidden sm:inline">주머니 모드</span>
+        </button>
+        <button id="historyBtn" type="button" class="flex items-center gap-1 px-2 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] font-bold text-slate-300 whitespace-nowrap shrink-0 transition">
+          <i data-lucide="message-square" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
+          <span class="hidden sm:inline">대화 기록</span>
+          <span id="historyCount" class="text-[10px] px-1.5 py-0.5 rounded-full bg-slate-800 text-slate-300">0</span>
+        </button>
+        <button id="settingsBtn" type="button" class="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[11px] font-bold text-slate-200 whitespace-nowrap shrink-0 transition" title="진짜 AI 연결 및 대마도 설정">
+          <i data-lucide="settings" class="w-3.5 h-3.5 text-sky-400 shrink-0"></i>
+          <span>AI 연결</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Connection Status Strip -->
+    <div id="apiBanner" class="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-slate-900/90 border border-slate-800 text-[11px]">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span id="brainDot" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+        <span id="brainStatusText" class="text-slate-300 truncate">체험 모드 — [AI 연결]에서 제미나이 키를 넣으면 진짜 AI가 대답합니다</span>
+      </div>
+      <button id="openSettingsQuickBtn" type="button" class="text-sky-400 hover:text-sky-300 font-bold shrink-0">설정</button>
+    </div>
+  </header>
+
+  <!-- Main Center Stage: ONE GIANT MIC BUTTON -->
+  <main class="flex-1 w-full max-w-xl mx-auto px-5 flex flex-col items-center justify-center gap-6 py-3">
+
+    <!-- Giant Mic ON/OFF Button -->
+    <div class="relative flex flex-col items-center">
+      <button id="giantMicBtn" type="button" aria-label="마이크 켜기 또는 끄기"
+        class="relative w-56 h-56 sm:w-64 sm:h-64 rounded-full bg-slate-800 hover:bg-slate-700 active:scale-95 border-4 border-slate-700 shadow-2xl flex flex-col items-center justify-center gap-3 transition-all duration-300">
+        <div id="micIconWrap" class="w-20 h-20 rounded-full bg-slate-900/70 flex items-center justify-center transition">
+          <i id="micIcon" data-lucide="mic-off" class="w-11 h-11 text-slate-400"></i>
+        </div>
+        <div class="text-center px-4">
+          <p id="micMainLabel" class="text-xl font-extrabold text-white tracking-tight">마이크 켜기</p>
+          <p id="micSubLabel" class="text-xs text-slate-400 mt-1">누르면 바로 대화 시작</p>
+        </div>
+
+        <!-- Sound Equalizer Bars (visible while active) -->
+        <div id="eqBars" class="hidden items-center justify-center gap-1.5 h-7 mt-0.5">
+          <span class="eq-bar bg-white" style="animation-delay: 0s;"></span>
+          <span class="eq-bar bg-white" style="animation-delay: 0.15s;"></span>
+          <span class="eq-bar bg-white" style="animation-delay: 0.3s;"></span>
+          <span class="eq-bar bg-white" style="animation-delay: 0.45s;"></span>
+          <span class="eq-bar bg-white" style="animation-delay: 0.2s;"></span>
+        </div>
+      </button>
+
+      <!-- Interrupt Button (Only visible while AI is speaking) -->
+      <button id="interruptBtn" type="button" class="hidden mt-4 px-5 py-2.5 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 text-xs font-extrabold flex items-center gap-1.5 transition">
+        <i data-lucide="hand" class="w-4 h-4"></i>
+        <span>말 끊고 바로 질문하기</span>
+      </button>
+    </div>
+
+    <!-- Clean Live Caption Area (Scrollable cleanly from top without clipping) -->
+    <div class="w-full rounded-2xl bg-slate-900/95 border border-slate-800 p-4 space-y-2 min-h-[108px] max-h-52 overflow-y-auto">
+      <p id="userHeardText" class="text-xs text-sky-400 font-semibold text-center min-h-[16px]"></p>
+      <p id="aiReplyText" class="text-sm sm:text-base font-bold text-slate-100 leading-relaxed text-center whitespace-pre-line break-words">
+        이어폰이나 폰 스피커로 편하게 쓰세요.
+        위 큰 버튼을 누르면 바로 대화가 시작됩니다.
+      </p>
+    </div>
+
+  </main>
+
+  <!-- Subtle Bottom Helper -->
+  <footer class="w-full max-w-xl mx-auto px-4 pb-20 sm:pb-6 pt-1 space-y-2.5">
+    <div class="flex flex-wrap items-center justify-center gap-1.5">
+      <button type="button" data-sample="대마도 호텔 전화번호랑 맵코드 알려줘" class="sample-btn px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 transition">"대마도 호텔·맵코드?"</button>
+      <button type="button" data-sample="낚시방에서 크릴 3키로 녹여달라고 일본어로 뭐라 그래?" class="sample-btn px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 transition">"밑밥 해동 일본어로?"</button>
+      <button type="button" data-sample="지금 몇 시야?" class="sample-btn px-3 py-1.5 rounded-full bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs text-slate-300 transition">"지금 몇 시야?"</button>
+    </div>
+
+    <form id="textFallbackForm" class="flex gap-2">
+      <input id="textFallbackInput" type="text" placeholder="글로 물어보거나 테스트할 내용을 입력하세요" class="flex-1 bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-slate-500 focus:outline-none focus:border-sky-500" />
+      <button type="submit" class="px-4 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs shrink-0 transition">보내기</button>
+    </form>
+  </footer>
+
+  <!-- Pocket Dark Mode Overlay -->
+  <div id="pocketOverlay" class="hidden fixed inset-0 z-50 bg-black flex flex-col items-center justify-between p-8 text-center">
+    <div class="text-xs text-slate-600 font-semibold mt-4">주머니 모드 켜짐 (화면 절전 · 대화 유지)</div>
+
+    <div class="space-y-3">
+      <div id="pocketStatusDot" class="w-4 h-4 rounded-full bg-sky-500/70 mx-auto"></div>
+      <p id="pocketStatusLabel" class="text-sm font-bold text-slate-400">마이크 대기 중</p>
+      <p class="text-xs text-slate-600">이어폰으로 계속 대화할 수 있습니다</p>
+    </div>
+
+    <button id="exitPocketBtn" type="button" class="mb-6 px-6 py-3.5 rounded-full bg-slate-900 border border-slate-700 text-slate-300 text-xs font-extrabold hover:bg-slate-800 transition">
+      주머니 모드 끄기 (화면 열기)
+    </button>
+  </div>
+
+  <!-- Settings Modal (Real Gemini API Key + Tsushima Knowledge + Offline Card) -->
+  <div id="settingsModal" class="hidden fixed inset-0 z-40 bg-slate-950/85 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl p-5 max-h-[85vh] overflow-y-auto space-y-4 shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <div>
+          <h2 class="text-base font-extrabold text-white">진짜 AI 연결 & 대마도 설정</h2>
+          <p class="text-xs text-slate-400 mt-0.5">키는 내 폰에만 저장되며 외부로 나가지 않습니다</p>
+        </div>
+        <button id="closeSettingsBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <!-- Gemini API Key Input -->
+      <div class="space-y-2">
+        <div class="flex items-center justify-between">
+          <label for="apiKeyInput" class="text-xs font-bold text-sky-300">제미나이(Gemini) API 키</label>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-[11px] text-sky-400 underline hover:text-sky-300">무료 키 발급받기 ↗</a>
+        </div>
+        <input id="apiKeyInput" type="password" placeholder="AIzaSy... 로 시작하는 키를 붙여넣으세요" class="w-full bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400" />
+        <div class="flex gap-2">
+          <button id="saveApiKeyBtn" type="button" class="flex-1 py-2.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 font-extrabold text-xs transition">키 저장하고 진짜 AI 켜기</button>
+          <button id="clearApiKeyBtn" type="button" class="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold text-xs transition">키 지우기</button>
+        </div>
+      </div>
+
+      <!-- Tsushima Knowledge Toggle -->
+      <label class="flex items-start gap-3 p-3.5 rounded-xl bg-slate-950 border border-slate-800 cursor-pointer">
+        <input id="tsushimaContextCheck" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-sky-500 rounded shrink-0" />
+        <div>
+          <p class="text-xs font-extrabold text-white">대마도 2박 3일 여행 정보 기억하기 (2027.01.24~26 · 6명)</p>
+          <p class="text-[11px] text-slate-400 mt-0.5 leading-relaxed">켜두면 화면에 복잡한 메뉴 없이도, 말로 물어볼 때 이즈하라·히타카츠 토요코인, 렌터카 2대, 아소만 포인트, 출국세 3,500엔, 1인 5kg 통관 한도를 AI가 알아서 답해줍니다.</p>
+        </div>
+      </label>
+
+      <!-- Offline Emergency Info (Works even without internet on a rock in Tsushima) -->
+      <div class="rounded-xl bg-slate-950 border border-slate-800 p-3.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-extrabold text-amber-300">📶 대마도 통신 안 터질 때 비상 메모</span>
+          <span class="text-[10px] text-slate-500">오프라인 저장</span>
+        </div>
+        <div class="text-[11px] text-slate-300 space-y-1.5 leading-relaxed">
+          <p><strong>토요코인 이즈하라:</strong> +81-920-53-6145 (맵코드 526 140 091*17)</p>
+          <p><strong>버젯렌터카 이즈하라:</strong> +81-920-52-1571 (항구 도보 5분)</p>
+          <p><strong>토요코인 히타카츠:</strong> +81-920-88-6045 / <strong>유유렌터카:</strong> +81-920-88-9060 (맵코드 539 865 066*44)</p>
+          <p><strong>선박사:</strong> 대아 1661-9604 · 팬스타 1577-9996 · 부산항 주차 051-400-1252</p>
+          <p><strong>필수 규칙:</strong> 출국세 1인 3,500엔 현금 · 수산물 1인 5kg(6인 30kg) · 멀미약 승선 30분 전</p>
+        </div>
+      </div>
+
+      <!-- How to install on phone -->
+      <div class="rounded-xl bg-sky-950/40 border border-sky-500/30 p-3.5 text-[11px] text-slate-300 space-y-1 leading-relaxed">
+        <p class="font-extrabold text-sky-300">📱 내 폰에 앱처럼 까는 법 & 대마도 사용 팁</p>
+        <p>• 인터넷 주소에 올린 뒤 폰 브라우저 메뉴에서 <strong>[홈 화면에 추가]</strong>를 누르면 앱 아이콘이 생깁니다.</p>
+        <p>• 대마도에서는 로밍·이심(eSIM)·포켓와이파이로 데이터가 연결되어 있으면 한국과 똑같이 실시간 AI 대화가 됩니다.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Conversation History Drawer -->
+  <div id="historyModal" class="hidden fixed inset-0 z-40 bg-slate-950/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
+    <div class="w-full max-w-lg bg-slate-900 border border-slate-700 rounded-2xl p-4 max-h-[75vh] flex flex-col shadow-2xl">
+      <div class="flex items-center justify-between pb-3 border-b border-slate-800">
+        <h2 class="text-sm font-extrabold text-white">방금 나눈 대화 기록</h2>
+        <div class="flex items-center gap-2">
+          <button id="clearHistoryBtn" type="button" class="text-xs text-slate-400 hover:text-rose-400 transition">비우기</button>
+          <button id="closeHistoryBtn" type="button" class="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+      </div>
+      <div id="historyList" class="flex-1 overflow-y-auto py-3 space-y-2.5 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-slate-800 text-white text-xs font-bold border border-slate-600 shadow-xl opacity-0 pointer-events-none transition-opacity duration-200"></div>
+
+  <script>
+    // =========================================================
+    // TSUSHIMA SYSTEM CONTEXT (Grounded in user's 3 Drive PDFs)
+    // =========================================================
+    const TSUSHIMA_SYSTEM_PROMPT = `너는 사용자의 스마트폰에서 이어폰이나 스피커로 실시간 대화를 나누는 친절하고 간결한 한국어 AI 비서다.
+말로 듣기 편하게 핵심만 2~4문장 이내로 자연스럽게 답해라 (사용자가 길게 설명해 달라고 하면 자세히 답해라). 마크다운 별표(**)나 특수기호는 쓰지 마라.
+
+사용자의 대마도 낚시여행 정보 (물어볼 때만 자연스럽게 활용):
+- 일정: 2027년 1월 24일(일) ~ 1월 26일(화) 2박 3일, 성인 남성 6명, 통영 05:30 차량 2대 출발 → 부산항 국제여객터미널(주차 051-400-1252, 1일 약 1만 원)
+- 이즈하라 확정안: 토요코인 쓰시마 이즈하라 트윈룸 3실(+81-920-53-6145, 맵코드 526 140 091*17, 무료 조식 06:30, 맞은편 티아라몰), 버젯렌터카 이즈하라 항구점(+81-920-52-1571, 8인승 승합 1대+경차 1대), 1인 55~66만 원. 북서풍 시 아소만 내만권(미쓰시마·오후나코시, 차 15~25분)과 이즈하라 대형 방파제(차 3분) 공략.
+- 히타카츠 비교안: 토요코인 히타카츠(+81-920-88-6045, 나기사노유 온천 도보, 무료 카레), 유유렌터카(+81-920-88-9060, 한국 070-8672-6088, 맵코드 539 865 066*44), 1인 51~63만 원. 북서풍 시 니시도마리·미우다·아지로 내만 방파제.
+- 로하스민숙 패키지안: 1인 96~105만 원(기본 75만 원, 갯바위 종선·3끼 포함).
+- 선박사: 대아 1661-9604, 팬스타 1577-9996, 스타라인 1599-0255.
+- 필수 규칙: 대마도 출국세 1인 3,500엔 엔화 현금, 수산물 귀국 통관 한도 1인 5kg(6명 총 30kg), 멀미약 승선 30분 전 복용, 로드케이스 150cm 이하 권장, 일본 좌측통행 주의.
+- 일본어 통역 요청 시 한국어 발음을 쉽게 알려줘라.`;
+
+    const GENERAL_SYSTEM_PROMPT = `너는 사용자의 스마트폰에서 이어폰이나 스피커로 실시간 대화를 나누는 친절하고 간결한 한국어 AI 비서다.
+말로 듣기 편하게 핵심만 2~4문장 이내로 자연스럽게 답해라. 마크다운 별표(**)나 특수기호는 쓰지 마라.`;
+
+    // =========================================================
+    // STATE
+    // =========================================================
+    const STORAGE_KEY = 'simple_voice_ai_v2';
+    let state = {
+      micOn: false,          // Master ON/OFF toggle
+      phase: 'off',          // 'off' | 'listening' | 'thinking' | 'speaking'
+      speakReplies: true,    // true = 소리+글, false = 글로만 보기
+      pocketMode: false,
+      apiKey: '',
+      useTsushimaContext: true,
+      memos: [],
+      history: []
+    };
+
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        state.apiKey = parsed.apiKey || '';
+        if (typeof parsed.speakReplies === 'boolean') state.speakReplies = parsed.speakReplies;
+        if (typeof parsed.useTsushimaContext === 'boolean') state.useTsushimaContext = parsed.useTsushimaContext;
+        if (Array.isArray(parsed.history)) state.history = parsed.history;
+        if (Array.isArray(parsed.memos)) state.memos = parsed.memos;
+      }
+    } catch (e) {}
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+          apiKey: state.apiKey,
+          speakReplies: state.speakReplies,
+          useTsushimaContext: state.useTsushimaContext,
+          history: state.history.slice(-30),
+          memos: state.memos.slice(-20)
+        }));
+      } catch (e) {}
+    }
+
+    // =========================================================
+    // TOAST & WAKE LOCK
+    // =========================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      el.classList.add('opacity-100');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => {
+        el.classList.remove('opacity-100');
+        el.classList.add('opacity-0');
+      }, 2400);
+    }
+
+    let wakeLockSentinel = null;
+    async function setWakeLock(enable) {
+      if (!('wakeLock' in navigator)) return;
+      try {
+        if (enable && !wakeLockSentinel) {
+          wakeLockSentinel = await navigator.wakeLock.request('screen');
+        } else if (!enable && wakeLockSentinel) {
+          await wakeLockSentinel.release();
+          wakeLockSentinel = null;
+        }
+      } catch (e) {}
+    }
+
+    // =========================================================
+    // REAL GEMINI API CALL (with offline/fallback safety)
+    // =========================================================
+    async function askGeminiAPI(userText) {
+      const key = (state.apiKey || '').trim();
+      if (!key) return null;
+
+      const systemText = state.useTsushimaContext ? TSUSHIMA_SYSTEM_PROMPT : GENERAL_SYSTEM_PROMPT;
+      const recentTurns = state.history.slice(-8).map(h => ({
+        role: h.role === 'user' ? 'user' : 'model',
+        parts: [{ text: h.text }]
+      }));
+      recentTurns.push({ role: 'user', parts: [{ text: userText }] });
+
+      const body = {
+        systemInstruction: { parts: [{ text: systemText }] },
+        contents: recentTurns,
+        generationConfig: { temperature: 0.7, maxOutputTokens: 450 }
+      };
+
+      const tryModels = [];
+      if (state.activeModel) tryModels.push(state.activeModel);
+      ['gemini-3.8-flash', 'gemini-2.5-flash', 'gemini-3.0-flash', 'gemini-2.5-flash-lite'].forEach(m => {
+        if (!tryModels.includes(m)) tryModels.push(m);
+      });
+
+      let lastErr = '';
+      async function callModel(modelId) {
+        const cleanId = modelId.replace(/^models\//, '');
+        const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${cleanId}:generateContent?key=${encodeURIComponent(key)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (res.ok && data.candidates && data.candidates[0] && data.candidates[0].content) {
+          const txt = data.candidates[0].content.parts.map(p => p.text || '').join('').trim();
+          if (txt) {
+            state.activeModel = cleanId;
+            return { ok: true, text: txt.replace(/\*\*/g, '') };
+          }
+        }
+        return { ok: false, err: (data.error && data.error.message) ? data.error.message : `HTTP ${res.status}` };
+      }
+
+      for (const model of tryModels) {
+        try {
+          const r = await callModel(model);
+          if (r.ok) return r.text;
+          lastErr = r.err;
+        } catch (err) {
+          lastErr = 'network';
+          break;
+        }
+      }
+
+      // Auto-discover latest available flash model from user's API key if preset names changed
+      if (lastErr !== 'network') {
+        try {
+          const listRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
+          const listData = await listRes.json();
+          if (listRes.ok && Array.isArray(listData.models)) {
+            const candidates = listData.models
+              .filter(m => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+              .map(m => m.name.replace(/^models\//, ''))
+              .filter(n => n.includes('gemini') && !n.includes('embedding') && !n.includes('vision'))
+              .sort((a, b) => (b.includes('flash') ? 1 : 0) - (a.includes('flash') ? 1 : 0) || b.localeCompare(a));
+            for (const m of candidates.slice(0, 3)) {
+              if (tryModels.includes(m)) continue;
+              const r = await callModel(m);
+              if (r.ok) return r.text;
+              lastErr = r.err;
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (lastErr === 'network') {
+        return '지금 인터넷 연결이 약하거나 끊겨 있습니다. 대마도 갯바위 등 통신이 약한 곳이라면 오른쪽 위 [AI 연결] 안의 비상 메모를 확인해 주세요.';
+      }
+      return `AI 연결에 문제가 생겼습니다(${lastErr}). [AI 연결]에서 제미나이 API 키가 맞는지 확인해 주세요.`;
+    }
+
+    function generateOfflineFallbackReply(userText) {
+      const q = userText.trim();
+
+      if (q.includes('몇 시') || q.includes('시간')) {
+        const now = new Date();
+        const h = now.getHours();
+        const m = now.getMinutes();
+        const ampm = h >= 12 ? '오후' : '오전';
+        const h12 = h % 12 === 0 ? 12 : h % 12;
+        return `지금은 ${ampm} ${h12}시 ${m}분입니다.`;
+      }
+      if (q.includes('호텔') || q.includes('맵코드') || q.includes('전화')) {
+        return '이즈하라 토요코인은 +81-920-53-6145, 맵코드 526 140 091*17이고, 버젯렌터카는 +81-920-52-1571입니다. 히타카츠 토요코인은 +81-920-88-6045입니다.';
+      }
+      if (q.includes('일본어') || q.includes('밑밥') || q.includes('크릴')) {
+        return '낚시방에서는 "오키아미 산키로 카이토 오네가이시마스"라고 하시면 크릴 3키로 해동해 달라는 뜻입니다. V9 섞어달라고 할 땐 "브이나인 마제테 구다사이"라고 하세요.';
+      }
+      if (q.includes('바람') || q.includes('포인트')) {
+        return '1월 말 북서풍이 강할 때는 이즈하라 기준 아소만 내만권(미쓰시마·오후나코시)이나 이즈하라 대형 방파제가 바람을 잘 막아줍니다.';
+      }
+      if (q.includes('출국세') || q.includes('5kg') || q.includes('통관')) {
+        return '대마도 출국세는 1인 3,500엔 일본돈 현금이 필요하고, 한국 가져가는 수산물은 1인 5kg씩 6명 총 30kg까지입니다.';
+      }
+      if (q.includes('메모') && (q.includes('남겨') || q.includes('저장') || q.includes('해줘') || q.includes('해 줘'))) {
+        const content = q.replace(/메모\s*(하나)?\s*(남겨줘|저장해줘|적어줘|해줘|해 줘)?/g, '').replace(/^[.,\s]+/, '').trim() || q;
+        state.memos.unshift({ text: content, time: nowTimeStr() });
+        saveState();
+        return `"${content}" 메모로 저장했습니다.`;
+      }
+      if (q.includes('그만') || q.includes('꺼줘') || q.includes('종료')) {
+        setTimeout(() => turnMicOff(), 1800);
+        return '네, 대화를 마치고 마이크를 끌게요.';
+      }
+      return '지금은 체험 모드라 기본 안내만 답할 수 있습니다. 오른쪽 위 [AI 연결]에서 제미나이 무료 API 키를 한 번만 넣으시면 어떤 질문이든 진짜 AI가 실시간으로 답해줍니다.';
+    }
+
+    // =========================================================
+    // SPEECH RECOGNITION & SYNTHESIS
+    // =========================================================
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    let recognition = null;
+    let restartTimer = null;
+
+    function stopSpeechOutput() {
+      if ('speechSynthesis' in window) {
+        try { window.speechSynthesis.cancel(); } catch (e) {}
+      }
+    }
+
+    function stopRecognition() {
+      clearTimeout(restartTimer);
+      if (recognition) {
+        try {
+          recognition.onend = null;
+          recognition.onerror = null;
+          recognition.stop();
+        } catch (e) {}
+        recognition = null;
+      }
+    }
+
+    function startListeningLoop() {
+      if (!state.micOn) return;
+      state.phase = 'listening';
+      renderUI();
+
+      if (!SpeechRec) return;
+
+      stopRecognition();
+      try {
+        recognition = new SpeechRec();
+        recognition.lang = 'ko-KR';
+        recognition.interimResults = true;
+        recognition.continuous = false;
+
+        recognition.onresult = (event) => {
+          let interim = '';
+          let finalText = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const t = event.results[i][0].transcript;
+            if (event.results[i].isFinal) finalText += t;
+            else interim += t;
+          }
+          if (interim) {
+            document.getElementById('userHeardText').textContent = '듣는 중: "' + interim + '"';
+          }
+          if (finalText.trim()) {
+            stopRecognition();
+            processUserSpeech(finalText.trim());
+          }
+        };
+
+        recognition.onerror = (err) => {
+          if (err && (err.error === 'not-allowed' || err.error === 'service-not-allowed')) {
+            showToast('마이크 권한이 없어 아래 입력창이나 예시 버튼으로 대화할 수 있습니다');
+          }
+        };
+
+        recognition.onend = () => {
+          if (state.micOn && state.phase === 'listening') {
+            restartTimer = setTimeout(() => {
+              if (state.micOn && state.phase === 'listening') startListeningLoop();
+            }, 350);
+          }
+        };
+
+        recognition.start();
+      } catch (e) {}
+    }
+
+    function speakAndResume(replyText) {
+      // If user chose "글로만 보기" (Text-only mode), do NOT speak aloud
+      if (!state.speakReplies || !('speechSynthesis' in window)) {
+        if (state.micOn) {
+          startListeningLoop();
+        } else {
+          state.phase = 'off';
+          renderUI();
+        }
+        return;
+      }
+
+      state.phase = 'speaking';
+      renderUI();
+
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(replyText);
+        utter.lang = 'ko-KR';
+        utter.rate = 1.04;
+        utter.onend = () => {
+          if (state.micOn) startListeningLoop();
+          else {
+            state.phase = 'off';
+            renderUI();
+          }
+        };
+        utter.onerror = () => {
+          if (state.micOn) startListeningLoop();
+          else {
+            state.phase = 'off';
+            renderUI();
+          }
+        };
+        window.speechSynthesis.speak(utter);
+      } catch (e) {
+        if (state.micOn) startListeningLoop();
+      }
+    }
+
+    function nowTimeStr() {
+      const d = new Date();
+      return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+
+    async function processUserSpeech(text) {
+      document.getElementById('userHeardText').textContent = '나: "' + text + '"';
+      state.phase = 'thinking';
+      document.getElementById('aiReplyText').textContent = state.apiKey ? 'AI가 생각하고 있습니다...' : '답변 준비 중...';
+      renderUI();
+
+      let reply = null;
+      if (state.apiKey) {
+        reply = await askGeminiAPI(text);
+      }
+      if (!reply) {
+        reply = generateOfflineFallbackReply(text);
+      }
+
+      document.getElementById('aiReplyText').textContent = reply;
+      state.history.push({ role: 'user', text, time: nowTimeStr() });
+      state.history.push({ role: 'ai', text: reply, time: nowTimeStr() });
+      saveState();
+      renderHistory();
+      speakAndResume(reply);
+    }
+
+    // =========================================================
+    // MASTER MIC ON / OFF
+    // =========================================================
+    function turnMicOn() {
+      state.micOn = true;
+      setWakeLock(true);
+      document.getElementById('userHeardText').textContent = '';
+      document.getElementById('aiReplyText').textContent = state.speakReplies
+        ? '마이크가 켜졌습니다. 지금 편하게 말씀하세요.'
+        : '마이크가 켜졌습니다. 말씀하시면 소리 없이 글로만 답해드립니다.';
+      startListeningLoop();
+      showToast(state.speakReplies ? '대화 모드 켜짐 (소리+글)' : '대화 모드 켜짐 (글로만 보기)');
+    }
+
+    function turnMicOff() {
+      state.micOn = false;
+      state.phase = 'off';
+      stopRecognition();
+      stopSpeechOutput();
+      setWakeLock(false);
+      renderUI();
+      showToast('마이크가 꺼졌습니다');
+    }
+
+    function toggleGiantMic() {
+      if (!state.micOn) turnMicOn();
+      else turnMicOff();
+    }
+
+    function interruptAndListen() {
+      stopSpeechOutput();
+      if (!state.micOn) turnMicOn();
+      else {
+        startListeningLoop();
+        showToast('말 끊고 다시 듣는 중...');
+      }
+    }
+
+    // =========================================================
+    // RENDER UI
+    // =========================================================
+    function renderUI() {
+      const btn = document.getElementById('giantMicBtn');
+      const iconWrap = document.getElementById('micIconWrap');
+      const mainLabel = document.getElementById('micMainLabel');
+      const subLabel = document.getElementById('micSubLabel');
+      const eqBars = document.getElementById('eqBars');
+      const interruptBtn = document.getElementById('interruptBtn');
+      const statusDot = document.getElementById('statusDot');
+      const statusText = document.getElementById('statusText');
+      const statusPill = document.getElementById('statusPill');
+      const pocketDot = document.getElementById('pocketStatusDot');
+      const pocketLabel = document.getElementById('pocketStatusLabel');
+
+      // Voice vs Text-only toggle button
+      const vBtn = document.getElementById('voiceModeToggleBtn');
+      if (state.speakReplies) {
+        vBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-[11px] font-bold text-emerald-300 whitespace-nowrap shrink-0 transition';
+        vBtn.innerHTML = '<i data-lucide="volume-2" class="w-3.5 h-3.5"></i><span>소리+글</span>';
+      } else {
+        vBtn.className = 'flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] font-bold text-amber-200 whitespace-nowrap shrink-0 transition';
+        vBtn.innerHTML = '<i data-lucide="volume-x" class="w-3.5 h-3.5"></i><span>글로만 보기</span>';
+      }
+
+      // Real AI connection banner
+      const brainDot = document.getElementById('brainDot');
+      const brainText = document.getElementById('brainStatusText');
+      if (state.apiKey) {
+        brainDot.className = 'w-2 h-2 rounded-full bg-emerald-400 shrink-0';
+        brainText.textContent = state.useTsushimaContext
+          ? '진짜 AI 연결됨 (제미나이 · 대마도 여행 정보 기억 중)'
+          : '진짜 AI 연결됨 (제미나이 실시간 대화)';
+      } else {
+        brainDot.className = 'w-2 h-2 rounded-full bg-amber-400 shrink-0';
+        brainText.textContent = '체험 모드 — [AI 연결]에서 제미나이 키를 넣으면 진짜 AI가 대답합니다';
+      }
+
+      btn.classList.remove('ring-active', 'ring-speaking', 'bg-slate-800', 'hover:bg-slate-700', 'border-slate-700', 'bg-gradient-to-b', 'from-sky-400', 'to-blue-600', 'border-sky-300', 'from-emerald-400', 'to-teal-600', 'border-emerald-300', 'from-indigo-500', 'to-violet-600', 'border-indigo-300');
+
+      if (!state.micOn || state.phase === 'off') {
+        btn.classList.add('bg-slate-800', 'hover:bg-slate-700', 'border-slate-700');
+        iconWrap.innerHTML = '<i data-lucide="mic-off" class="w-11 h-11 text-slate-400"></i>';
+        iconWrap.className = 'w-20 h-20 rounded-full bg-slate-900/70 flex items-center justify-center transition';
+        mainLabel.textContent = '마이크 켜기';
+        subLabel.textContent = '누르면 바로 대화 시작';
+        subLabel.className = 'text-xs text-slate-400 mt-1';
+        eqBars.classList.add('hidden');
+        eqBars.classList.remove('flex');
+        interruptBtn.classList.add('hidden');
+
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-slate-500';
+        statusText.textContent = '마이크 꺼짐';
+        statusPill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-900 border border-slate-800 text-[11px] font-bold text-slate-400 whitespace-nowrap shrink-0 transition';
+
+        pocketDot.className = 'w-4 h-4 rounded-full bg-slate-700 mx-auto';
+        pocketLabel.textContent = '마이크 꺼짐';
+      } else if (state.phase === 'thinking') {
+        btn.classList.add('ring-active', 'bg-gradient-to-b', 'from-indigo-500', 'to-violet-600', 'border-indigo-300');
+        iconWrap.innerHTML = '<i data-lucide="sparkles" class="w-11 h-11 text-white animate-pulse"></i>';
+        iconWrap.className = 'w-20 h-20 rounded-full bg-white/20 flex items-center justify-center transition';
+        mainLabel.textContent = '생각하는 중';
+        subLabel.textContent = '잠시만 기다려 주세요';
+        subLabel.className = 'text-xs text-indigo-100 mt-1';
+        eqBars.classList.add('hidden');
+        eqBars.classList.remove('flex');
+        interruptBtn.classList.add('hidden');
+
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-indigo-400 animate-pulse';
+        statusText.textContent = 'AI 생각 중';
+        statusPill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-indigo-950/80 border border-indigo-500/40 text-[11px] font-bold text-indigo-200 whitespace-nowrap shrink-0 transition';
+      } else if (state.phase === 'listening') {
+        btn.classList.add('ring-active', 'bg-gradient-to-b', 'from-sky-400', 'to-blue-600', 'border-sky-300');
+        iconWrap.innerHTML = '<i data-lucide="mic" class="w-11 h-11 text-white"></i>';
+        iconWrap.className = 'w-20 h-20 rounded-full bg-white/20 flex items-center justify-center transition';
+        mainLabel.textContent = '듣고 있어요';
+        subLabel.textContent = '끄려면 다시 누르세요';
+        subLabel.className = 'text-xs text-sky-100 mt-1';
+        eqBars.classList.remove('hidden');
+        eqBars.classList.add('flex');
+        interruptBtn.classList.add('hidden');
+
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-sky-400 animate-pulse';
+        statusText.textContent = '실시간 대화 중';
+        statusPill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-sky-950/80 border border-sky-500/40 text-[11px] font-bold text-sky-300 whitespace-nowrap shrink-0 transition';
+
+        pocketDot.className = 'w-4 h-4 rounded-full bg-sky-400 animate-pulse mx-auto';
+        pocketLabel.textContent = '듣고 있어요 (이어폰 대화 중)';
+      } else if (state.phase === 'speaking') {
+        btn.classList.add('ring-speaking', 'bg-gradient-to-b', 'from-emerald-400', 'to-teal-600', 'border-emerald-300');
+        iconWrap.innerHTML = '<i data-lucide="volume-2" class="w-11 h-11 text-white"></i>';
+        iconWrap.className = 'w-20 h-20 rounded-full bg-white/20 flex items-center justify-center transition';
+        mainLabel.textContent = '대답하는 중';
+        subLabel.textContent = '끝나면 자동으로 다시 듣습니다';
+        subLabel.className = 'text-xs text-emerald-100 mt-1';
+        eqBars.classList.remove('hidden');
+        eqBars.classList.add('flex');
+        interruptBtn.classList.remove('hidden');
+
+        statusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse';
+        statusText.textContent = 'AI 대답 중';
+        statusPill.className = 'flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-950/80 border border-emerald-500/40 text-[11px] font-bold text-emerald-300 whitespace-nowrap shrink-0 transition';
+
+        pocketDot.className = 'w-4 h-4 rounded-full bg-emerald-400 animate-pulse mx-auto';
+        pocketLabel.textContent = 'AI가 대답하는 중...';
+      }
+
+      document.getElementById('historyCount').textContent = String(Math.floor(state.history.length / 2));
+      if (window.lucide) lucide.createIcons();
+    }
+
+    function renderHistory() {
+      const list = document.getElementById('historyList');
+      document.getElementById('historyCount').textContent = String(Math.floor(state.history.length / 2));
+      if (!state.history.length) {
+        list.innerHTML = '<p class="text-center text-slate-500 py-8">아직 나눈 대화가 없습니다.</p>';
+        return;
+      }
+      list.innerHTML = state.history.map(item => `
+        <div class="flex flex-col ${item.role === 'user' ? 'items-end' : 'items-start'}">
+          <div class="max-w-[85%] rounded-2xl px-3.5 py-2.5 ${item.role === 'user' ? 'bg-sky-600 text-white' : 'bg-slate-800 text-slate-100'}">
+            <p class="leading-relaxed whitespace-pre-line">${item.text}</p>
+          </div>
+          <span class="text-[10px] text-slate-500 mt-1 px-1">${item.role === 'user' ? '나' : 'AI'} · ${item.time}</span>
+        </div>
+      `).join('');
+      list.scrollTop = list.scrollHeight;
+    }
+
+    // =========================================================
+    // EVENT LISTENERS
+    // =========================================================
+    document.getElementById('giantMicBtn').addEventListener('click', toggleGiantMic);
+    document.getElementById('interruptBtn').addEventListener('click', interruptAndListen);
+
+    document.getElementById('voiceModeToggleBtn').addEventListener('click', () => {
+      state.speakReplies = !state.speakReplies;
+      if (!state.speakReplies) {
+        stopSpeechOutput();
+        if (state.micOn && state.phase === 'speaking') startListeningLoop();
+      }
+      saveState();
+      renderUI();
+      showToast(state.speakReplies ? '소리+글 모드로 바꿨습니다' : '조용한 [글로만 보기] 모드로 바꿨습니다');
+    });
+
+    document.getElementById('pocketModeBtn').addEventListener('click', () => {
+      state.pocketMode = true;
+      document.getElementById('pocketOverlay').classList.remove('hidden');
+      setWakeLock(true);
+    });
+
+    document.getElementById('exitPocketBtn').addEventListener('click', () => {
+      state.pocketMode = false;
+      document.getElementById('pocketOverlay').classList.add('hidden');
+      if (!state.micOn) setWakeLock(false);
+    });
+
+    const settingsModal = document.getElementById('settingsModal');
+    function openSettings() {
+      document.getElementById('apiKeyInput').value = state.apiKey || '';
+      document.getElementById('tsushimaContextCheck').checked = state.useTsushimaContext;
+      settingsModal.classList.remove('hidden');
+    }
+    document.getElementById('settingsBtn').addEventListener('click', openSettings);
+    document.getElementById('openSettingsQuickBtn').addEventListener('click', openSettings);
+    document.getElementById('closeSettingsBtn').addEventListener('click', () => settingsModal.classList.add('hidden'));
+
+    document.getElementById('saveApiKeyBtn').addEventListener('click', () => {
+      const k = document.getElementById('apiKeyInput').value.trim();
+      if (!k) {
+        showToast('API 키를 입력해 주세요');
+        return;
+      }
+      state.apiKey = k;
+      saveState();
+      renderUI();
+      settingsModal.classList.add('hidden');
+      showToast('진짜 제미나이 AI가 연결되었습니다!');
+    });
+
+    document.getElementById('clearApiKeyBtn').addEventListener('click', () => {
+      state.apiKey = '';
+      document.getElementById('apiKeyInput').value = '';
+      saveState();
+      renderUI();
+      showToast('API 키를 지웠습니다');
+    });
+
+    document.getElementById('tsushimaContextCheck').addEventListener('change', (e) => {
+      state.useTsushimaContext = e.target.checked;
+      saveState();
+      renderUI();
+      showToast(state.useTsushimaContext ? '대마도 여행 정보를 기억합니다' : '일반 AI 대화 모드입니다');
+    });
+
+    const historyModal = document.getElementById('historyModal');
+    document.getElementById('historyBtn').addEventListener('click', () => {
+      renderHistory();
+      historyModal.classList.remove('hidden');
+    });
+    document.getElementById('closeHistoryBtn').addEventListener('click', () => historyModal.classList.add('hidden'));
+    document.getElementById('clearHistoryBtn').addEventListener('click', () => {
+      state.history = [];
+      saveState();
+      renderHistory();
+      showToast('대화 기록을 비웠습니다');
+    });
+
+    document.querySelectorAll('.sample-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (!state.micOn) {
+          state.micOn = true;
+          setWakeLock(true);
+        }
+        processUserSpeech(btn.dataset.sample);
+      });
+    });
+
+    document.getElementById('textFallbackForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = document.getElementById('textFallbackInput');
+      const val = input.value.trim();
+      if (!val) return;
+      input.value = '';
+      if (!state.micOn) {
+        state.micOn = true;
+        setWakeLock(true);
+      }
+      processUserSpeech(val);
+    });
+
+    // Init
+    renderUI();
+    renderHistory();
+  </script>
+</body>
+</html>
